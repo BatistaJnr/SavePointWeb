@@ -96,12 +96,10 @@ async function checkSession() {
 function updateAuthUI(user) {
   currentUser = user;
   if (user) {
-    document.getElementById('nav-dashboard').style.display = 'inline';
     document.getElementById('nav-profile').style.display = 'inline';
     document.getElementById('nav-login-btn').style.display = 'none';
     document.getElementById('nav-logout-btn').style.display = 'inline';
   } else {
-    document.getElementById('nav-dashboard').style.display = 'none';
     document.getElementById('nav-profile').style.display = 'none';
     document.getElementById('nav-login-btn').style.display = 'inline';
     document.getElementById('nav-logout-btn').style.display = 'none';
@@ -111,7 +109,7 @@ function updateAuthUI(user) {
 // === NAVEGAÇÃO SPA ===
 
 function navigate(sectionId, param = null) {
-  if ((sectionId === 'dashboard' || sectionId === 'profile') && !currentUser) {
+  if (sectionId === 'profile' && !currentUser) {
     showToast("Você precisa estar logado para acessar esta página.", "info");
     return navigate('login');
   }
@@ -360,8 +358,6 @@ async function handleSearch(immediate = false) {
   }
 
   const query = document.getElementById('search-input').value.trim();
-  const genreFilter = document.getElementById('filter-genre').value.trim().toLowerCase();
-  const platformFilter = document.getElementById('filter-platform').value.trim().toLowerCase();
   const container = document.getElementById('search-results');
 
   if (!query) {
@@ -390,29 +386,11 @@ async function handleSearch(immediate = false) {
     }
   }
 
-  // Aplica filtros de gênero e plataforma quando selecionados
-  if (results && results.length > 0) {
-    if (genreFilter) {
-      const genreMap = { 'ação': 'action', 'aventura': 'adventure', 'rpg': 'rpg' };
-      const mapped = genreMap[genreFilter] || genreFilter;
-      results = results.filter(g =>
-        g.genre.toLowerCase().includes(genreFilter) || g.genre.toLowerCase().includes(mapped)
-      );
-    }
-    if (platformFilter) {
-      const platMap = { 'ps5': 'playstation 5', 'pc': 'pc' };
-      const mapped = platMap[platformFilter] || platformFilter;
-      results = results.filter(g =>
-        g.platform.toLowerCase().includes(platformFilter) || g.platform.toLowerCase().includes(mapped)
-      );
-    }
-  }
-
   currentLoadedGames = results || [];
 
   container.innerHTML = '';
   if (!results || results.length === 0) {
-    container.innerHTML = '<p style="grid-column: 1 / -1; color: var(--danger); text-align: center; width: 100%; padding: 1.5rem 0;">Nenhum jogo encontrado com esse nome ou filtro.</p>';
+    container.innerHTML = '<p style="grid-column: 1 / -1; color: var(--danger); text-align: center; width: 100%; padding: 1.5rem 0;">Nenhum jogo encontrado com esse nome.</p>';
     return;
   }
 
@@ -450,6 +428,12 @@ async function renderGameDetails(id) {
   let game = currentLoadedGames.find(g => g.id === id);
   if (!game) {
     game = FALLBACK_GAMES.find(g => g.id === id);
+  }
+  if (!game) {
+    game = await getGameByIdIGDB(id);
+    if (game) {
+      currentLoadedGames.push(game);
+    }
   }
   if (!game && currentUserLogs.length > 0) {
     const userLog = currentUserLogs.find(l => l.game_id === id);
@@ -1124,13 +1108,62 @@ async function handleLogin(e) {
   }
 }
 
+async function handleDeleteAccount() {
+  document.getElementById('delete-account-password').value = '';
+  document.getElementById('delete-account-answer').value = '';
+  const questionEl = document.getElementById('delete-account-question');
+  let question = currentUser?.security_question;
+  if (!question) {
+    const { data } = await apiProfile.get();
+    question = data?.security_question;
+  }
+  questionEl.innerText = question || 'Pergunta de segurança não cadastrada.';
+  document.getElementById('delete-account-modal').classList.add('active');
+}
+
+function closeDeleteAccountModal() {
+  document.getElementById('delete-account-modal').classList.remove('active');
+}
+
+async function confirmDeleteAccount(e) {
+  e.preventDefault();
+  const password = document.getElementById('delete-account-password').value;
+  const answer = document.getElementById('delete-account-answer').value.trim();
+
+  const { error } = await apiProfile.deleteAccount(password, answer);
+  if (error) {
+    showToast("Erro ao excluir conta: " + error.message, "error");
+    return;
+  }
+
+  closeDeleteAccountModal();
+  currentUser = null;
+  currentUserLogs = [];
+  updateAuthUI(null);
+  showToast("Sua conta foi excluída permanentemente.", "success");
+  navigate('home');
+}
+
 async function handleRegister(e) {
   e.preventDefault();
   const name = document.getElementById('reg-name').value;
   const email = document.getElementById('reg-email').value;
   const password = document.getElementById('reg-password').value;
+  const securityQuestion = document.getElementById('reg-security-question').value.trim();
+  const securityAnswer = document.getElementById('reg-security-answer').value.trim();
 
-  const { data, error } = await apiAuth.register(name, email, password);
+  const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+  if (!strongPassword.test(password)) {
+    showToast("A senha deve ter no mínimo 8 caracteres, incluindo letra maiúscula, minúscula e número.", "error");
+    return;
+  }
+
+  if (!securityQuestion || !securityAnswer) {
+    showToast("Informe uma pergunta e resposta de segurança.", "error");
+    return;
+  }
+
+  const { data, error } = await apiAuth.register(name, email, password, securityQuestion, securityAnswer);
 
   if (error) {
     showToast("Erro no cadastro da conta: " + error.message, "error");
@@ -1139,6 +1172,87 @@ async function handleRegister(e) {
     showToast("Cadastro realizado com sucesso! Bem-vindo.", "success", 5000);
     navigate('home');
   }
+}
+
+function openForgotPasswordModal() {
+  document.getElementById('forgot-email').value = '';
+  document.getElementById('forgot-answer').value = '';
+  document.getElementById('forgot-new-password').value = '';
+  document.getElementById('forgot-step-1').style.display = 'block';
+  document.getElementById('forgot-step-2').style.display = 'none';
+  document.getElementById('forgot-password-modal').classList.add('active');
+}
+
+function closeForgotPasswordModal() {
+  document.getElementById('forgot-password-modal').classList.remove('active');
+}
+
+async function handleFetchSecurityQuestion(e) {
+  e.preventDefault();
+  const email = document.getElementById('forgot-email').value.trim();
+  const { data, error } = await apiAuth.getSecurityQuestion(email);
+
+  if (error || !data?.security_question) {
+    showToast(error?.message || "Pergunta de segurança não encontrada para este e-mail.", "error");
+    return;
+  }
+
+  document.getElementById('forgot-question-text').innerText = data.security_question;
+  document.getElementById('forgot-step-1').style.display = 'none';
+  document.getElementById('forgot-step-2').style.display = 'block';
+}
+
+async function handleResetPassword(e) {
+  e.preventDefault();
+  const email = document.getElementById('forgot-email').value.trim();
+  const answer = document.getElementById('forgot-answer').value.trim();
+  const newPassword = document.getElementById('forgot-new-password').value;
+
+  const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+  if (!strongPassword.test(newPassword)) {
+    showToast("A nova senha deve ter no mínimo 8 caracteres, incluindo letra maiúscula, minúscula e número.", "error");
+    return;
+  }
+
+  const { error } = await apiAuth.resetPassword(email, answer, newPassword);
+  if (error) {
+    showToast("Erro ao redefinir senha: " + error.message, "error");
+    return;
+  }
+
+  closeForgotPasswordModal();
+  showToast("Senha redefinida com sucesso! Faça login com a nova senha.", "success");
+}
+
+function openChangePasswordModal() {
+  document.getElementById('change-current-password').value = '';
+  document.getElementById('change-new-password').value = '';
+  document.getElementById('change-password-modal').classList.add('active');
+}
+
+function closeChangePasswordModal() {
+  document.getElementById('change-password-modal').classList.remove('active');
+}
+
+async function handleChangePassword(e) {
+  e.preventDefault();
+  const currentPassword = document.getElementById('change-current-password').value;
+  const newPassword = document.getElementById('change-new-password').value;
+
+  const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+  if (!strongPassword.test(newPassword)) {
+    showToast("A nova senha deve ter no mínimo 8 caracteres, incluindo letra maiúscula, minúscula e número.", "error");
+    return;
+  }
+
+  const { error } = await apiProfile.changePassword(currentPassword, newPassword);
+  if (error) {
+    showToast("Erro ao alterar senha: " + error.message, "error");
+    return;
+  }
+
+  closeChangePasswordModal();
+  showToast("Senha alterada com sucesso!", "success");
 }
 
 async function handleLogout() {

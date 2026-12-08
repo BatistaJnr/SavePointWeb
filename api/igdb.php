@@ -70,6 +70,12 @@ if ($action === 'search') {
     // Escapa aspas para evitar quebra na query IGDB
     $cleanQuery = str_replace('"', '\"', $query);
     $bodyStr = "search \"{$cleanQuery}\"; fields name, cover.url, genres.name, platforms.name, first_release_date, summary; limit 12;";
+} elseif ($action === 'get') {
+    $gameId = (int) ($_GET['id'] ?? 0);
+    if ($gameId <= 0) {
+        jsonResponse([], 200);
+    }
+    $bodyStr = "fields name, cover.url, genres.name, platforms.name, first_release_date, summary; where id = {$gameId}; limit 1;";
 } else {
     // Top games / destaques
     $bodyStr = "fields name, cover.url, genres.name, platforms.name, first_release_date, summary; sort rating desc; where rating_count > 1000 & cover != null; limit 15;";

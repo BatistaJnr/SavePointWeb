@@ -63,10 +63,24 @@ const apiAuth = {
     });
   },
 
-  async register(name, email, password) {
+  async register(name, email, password, security_question, security_answer) {
     return await fetchApi('auth.php?action=register', {
       method: 'POST',
-      body: { name, email, password }
+      body: { name, email, password, security_question, security_answer }
+    });
+  },
+
+  async getSecurityQuestion(email) {
+    return await fetchApi('auth.php?action=forgot-question', {
+      method: 'POST',
+      body: { email }
+    });
+  },
+
+  async resetPassword(email, security_answer, new_password) {
+    return await fetchApi('auth.php?action=reset-password', {
+      method: 'POST',
+      body: { email, security_answer, new_password }
     });
   },
 
@@ -97,6 +111,22 @@ const apiProfile = {
 
     const { data, error } = await fetchApi('profile.php', options);
     return { data: data?.profile || null, error };
+  },
+
+  async deleteAccount(password, security_answer) {
+    const { data, error } = await fetchApi('profile.php?action=delete', {
+      method: 'POST',
+      body: { password, security_answer }
+    });
+    return { data, error };
+  },
+
+  async changePassword(current_password, new_password) {
+    const { data, error } = await fetchApi('profile.php?action=change-password', {
+      method: 'POST',
+      body: { current_password, new_password }
+    });
+    return { data, error };
   }
 };
 
@@ -209,6 +239,18 @@ async function getTopGamesIGDB() {
   } catch (error) {
     console.error('Erro ao buscar destaques no backend PHP:', error);
     return [];
+  }
+}
+
+async function getGameByIdIGDB(id) {
+  try {
+    const { data, error } = await fetchApi(`igdb.php?action=get&id=${encodeURIComponent(id)}`);
+    if (error || !Array.isArray(data)) return null;
+    const formatted = formatIGDBData(data);
+    return formatted.length > 0 ? formatted[0] : null;
+  } catch (error) {
+    console.error('Erro ao buscar jogo por ID no backend PHP:', error);
+    return null;
   }
 }
 

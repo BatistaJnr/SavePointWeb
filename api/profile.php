@@ -13,7 +13,7 @@ $db = getDB();
 // 1. CONSULTA DE PERFIL (GET)
 // ----------------------------------------------------
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $stmt = $db->prepare("SELECT id, name, email, bio, avatar_url, created_at FROM users WHERE id = ?");
+    $stmt = $db->prepare("SELECT id, name, email, bio, avatar_url, security_question, created_at FROM users WHERE id = ?");
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
 
@@ -25,7 +25,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 // ----------------------------------------------------
-// 2. ATUALIZAÇÃO DE PERFIL E AVATAR (POST)
+// 2. EXCLUSÃO DA PRÓPRIA CONTA (POST ?action=delete)
+// ----------------------------------------------------
+$action = $_GET['action'] ?? '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'delete') {
+    $data = getRequestData();
+    $password = $data['password'] ?? '';
+    $securityAnswer = trim($data['security_answer'] ?? '');
+
+    if (empty($password) || empty($securityAnswer)) {
+        jsonResponse(['success' => false, 'error' => 'Informe sua senha e resposta de segurança para excluir a conta.'], 400);
+    }
+
+    $stmtUser = $db->prepare("SELECT password, security_answer FROM users WHERE id = ?");
+    $stmtUser->execute([$userId]);
+    $user = $stmtUser->fetch();
+
+    if (!$user || !password_verify($password, $user['password'])) {
+        jsonResponse(['success' => false, 'error' => 'Senha incorreta.'], 401);
+    }
+
+    if (empty($user['security_answer']) || !password_verify(mb_strtolower($securityAnswer, 'UTF-8'), $user['security_answer'])) {
+        jsonResponse(['success' => false, 'error' => 'Resposta de segurança incorreta.'], 401);
+    }
+
+    $stmtDel = $db->prepare("DELETE FROM users WHERE id = ?");
+    $stmtDel->execute([$userId]);
+    session_unset();
+    session_destroy();
+    jsonResponse(['success' => true, 'message' => 'Conta excluída com sucesso.']);
+}
+
+// ----------------------------------------------------
+// 2.5. ALTERAÇÃO DE SENHA NO PERFIL (POST ?action=change-password)
+// ----------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'change-password') {
+    $data = getRequestData();
+    $currentPassword = $data['current_password'] ?? '';
+    $newPassword = $data['new_password'] ?? '';
+
+    if (empty($currentPassword) || empty($newPassword)) {
+        jsonResponse(['success' => false, 'error' => 'Informe a senha atual e a nova senha.'], 400);
+    }
+
+    if (strlen($newPassword) < 8 || !preg_match('/[A-Z]/', $newPassword) || !preg_match('/[a-z]/', $newPassword) || !preg_match('/[0-9]/', $newPassword)) {
+        jsonResponse(['success' => false, 'error' => 'A nova senha deve ter no mínimo 8 caracteres, incluindo letra maiúscula, minúscula e número.'], 400);
+    }
+
+    $stmtUser = $db->prepare("SELECT password FROM users WHERE id = ?");
+    $stmtUser->execute([$userId]);
+    $user = $stmtUser->fetch();
+
+    if (!$user || !password_verify($currentPassword, $user['password'])) {
+        jsonResponse(['success' => false, 'error' => 'Senha atual incorreta.'], 401);
+    }
+
+    $hashedNew = password_hash($newPassword, PASSWORD_DEFAULT);
+    $stmtUpd = $db->prepare("UPDATE users SET password = ? WHERE id = ?");
+    $stmtUpd->execute([$hashedNew, $userId]);
+
+    jsonResponse(['success' => true, 'message' => 'Senha alterada com sucesso!']);
+}
+
+// ----------------------------------------------------
+// 3. ATUALIZAÇÃO DE PERFIL E AVATAR (POST)
 // ----------------------------------------------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data = getRequestData();
